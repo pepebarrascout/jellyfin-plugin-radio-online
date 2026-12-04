@@ -52,6 +52,15 @@ public class Plugin : BasePlugin<PluginConfiguration>, IHasWebPages
 
     /// <summary>
     /// Gets the plugin web pages (configuration dashboard).
+    /// Two resources are exposed:
+    ///  - "Radio Online": the HTML page, linked from the plugin details card
+    ///    (must be first: the web client's findBestConfigurationPage picks the
+    ///    first entry returned for the plugin).
+    ///  - "radioonline.config.js": the page controller ES module. Jellyfin web
+    ///    10.9+/12.x no longer executes inline &lt;script&gt; blocks in plugin pages
+    ///    (no global jQuery), so config.html references this module through
+    ///    data-controller="__plugin/radioonline.config.js" and the client
+    ///    imports it from GET /web/ConfigurationPage?name=radioonline.config.js.
     /// </summary>
     /// <returns>An enumerable of plugin page info objects.</returns>
     public IEnumerable<PluginPageInfo> GetPages()
@@ -64,6 +73,14 @@ public class Plugin : BasePlugin<PluginConfiguration>, IHasWebPages
                 EmbeddedResourcePath = string.Format(
                     CultureInfo.InvariantCulture,
                     "{0}.Configuration.config.html",
+                    GetType().Namespace),
+            },
+            new PluginPageInfo
+            {
+                Name = "radioonline.config.js",
+                EmbeddedResourcePath = string.Format(
+                    CultureInfo.InvariantCulture,
+                    "{0}.Configuration.config.js",
                     GetType().Namespace),
             },
         ];

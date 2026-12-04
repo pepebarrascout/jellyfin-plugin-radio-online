@@ -9,6 +9,14 @@
     "imageUrl": "https://raw.githubusercontent.com/pepebarrascout/jellyfin-plugin-radio-online/main/logo.png",
     "versions": [
       {
+        "version": "0.0.0.55",
+        "changelog": "FIX: Configuration page UI was completely dead in Jellyfin 12.x web client (first screen rendered but nothing worked, Programacion/Estado buttons redirected to the Jellyfin home page)\nROOT CAUSE: Jellyfin web 12 no longer executes inline <script> blocks in plugin configuration pages (no global jQuery), and the legacy Dashboard global plus ApiClient.getPlugins were removed\nNEW: configuration page now uses the official data-controller pattern - config.html + radioonline.config.js ES module served from /web/ConfigurationPage\nNEW: local toast/busy indicators replace Dashboard.showLoadingMsg/alert; plugin ID resolved via GET /Plugins; defensive window.ApiClient access",
+        "targetAbi": "12.1.0.0",
+        "sourceUrl": "https://github.com/pepebarrascout/jellyfin-plugin-radio-online/releases/download/v0.0.0.55/jellyfin-plugin-radio-online_0.0.0.55.zip",
+        "checksum": "f4385a4f2dd629c0bfaa4634da1eb946",
+        "timestamp": "2026-12-04T18:59:59Z"
+      },
+      {
         "version": "0.0.0.54",
         "changelog": "FIX: Configuration panel showed all settings blank and refused to save — config.html had the old boilerplate plugin GUID hardcoded in JavaScript, so every GET/POST went to a plugin ID that no longer exists (404) after the GUID change in v0.0.0.53\nFIX: The configuration page now resolves the plugin ID dynamically by plugin name (ApiClient.getPlugins) — survives any future GUID change\nNOTE: The radio kept playing all along because the service reads config directly, not through HTTP\nNOTE: If upgrading from v0.0.0.52: uninstall the plugin, restart, install from Catalog, restart again",
         "targetAbi": "12.1.0.0",
