@@ -21,6 +21,12 @@ public class NowPlayingInfo
     /// </summary>
     public Guid AlbumId { get; set; }
     /// <summary>
+    /// ID of the MusicArtist library item for the track's artist.
+    /// Used to serve the artist image via the ArtistArtwork proxy endpoint.
+    /// Falls back to Guid.Empty when no artist item exists in the library.
+    /// </summary>
+    public Guid ArtistId { get; set; }
+    /// <summary>
     /// Genre of the album (e.g. "Rock", "Pop", "Jazz").
     /// Taken from the parent MusicAlbum's Genres list (first genre if multiple).
     /// Falls back to the song's Genres if no album parent is found.

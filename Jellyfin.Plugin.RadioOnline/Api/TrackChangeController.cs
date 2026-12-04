@@ -110,7 +110,8 @@ public class TrackChangeController : ControllerBase
     ///   "genre": "Electronic",
     ///   "year": 2014,
     ///   "duration": "4:23",
-    ///   "artworkUrl": "http://server:8096/RadioOnline/NowPlaying/Artwork?maxWidth=720"
+    ///   "artworkUrl": "http://server:8096/RadioOnline/NowPlaying/Artwork?maxWidth=720",
+    ///   "artistImageUrl": "http://server:8096/RadioOnline/NowPlaying/ArtistArtwork?maxWidth=720"
     /// }
     /// </summary>
     [HttpGet]
@@ -122,10 +123,16 @@ public class TrackChangeController : ControllerBase
             return Ok(new { isPlaying = false });
         }
 
-        // Build artwork URL pointing to the public proxy endpoint (no auth required).
+        // Build artwork URLs pointing to the public proxy endpoints (no auth required).
         // Uses the request's scheme + host (works behind Cloudflare tunnel, reverse proxy, etc.)
         var baseUrl = $"{Request.Scheme}://{Request.Host}";
         var artworkUrl = $"{baseUrl}/RadioOnline/NowPlaying/Artwork?maxWidth={maxWidth}";
+
+        // Artist image URL — only when the track has a known MusicArtist library item.
+        // The endpoint returns 404 if the artist has no Primary image.
+        string? artistImageUrl = track.ArtistId != Guid.Empty
+            ? $"{baseUrl}/RadioOnline/NowPlaying/ArtistArtwork?maxWidth={maxWidth}"
+            : null;
 
         // Format duration
         string? duration;
@@ -149,7 +156,8 @@ public class TrackChangeController : ControllerBase
             genre = track.Genre,
             year = track.Year?.ToString(),
             duration,
-            artworkUrl
+            artworkUrl,
+            artistImageUrl
         });
     }
 
@@ -203,6 +211,25 @@ public class TrackChangeController : ControllerBase
             var album = audioItem.FindParent<MusicAlbum>();
             var albumId = album?.Id ?? audioItem.Id;
 
+            // Find the artist library item (MusicArtist) — used for the artist image in NowPlaying.
+            // Jellyfin 12.x removed Audio.ArtistItems; ILibraryManager.GetArtist(name) is the supported lookup.
+            var artistId = Guid.Empty;
+            var artistName = audioItem.AlbumArtists?.Count > 0 ? audioItem.AlbumArtists[0]
+                           : audioItem.Artists?.Count > 0 ? audioItem.Artists[0]
+                           : null;
+            if (!string.IsNullOrWhiteSpace(artistName))
+            {
+                try
+                {
+                    var artist = _libraryManager.GetArtist(artistName);
+                    artistId = artist?.Id ?? Guid.Empty;
+                }
+                catch (Exception artistEx)
+                {
+                    _logger.LogDebug(artistEx, "TrackChange: artist lookup failed for \"{Artist}\"", artistName);
+                }
+            }
+
             // Get genre from album (preferred) or song (fallback) — first genre if multiple
             var genreList = album?.Genres?.Length > 0 ? album.Genres
                           : audioItem.Genres?.Length > 0 ? audioItem.Genres
@@ -221,6 +248,7 @@ public class TrackChangeController : ControllerBase
                 DurationTicks = audioItem.RunTimeTicks,
                 ItemId = audioItem.Id,
                 AlbumId = albumId,
+                ArtistId = artistId,
                 Genre = genre,
                 LiqPath = path
             };
@@ -345,6 +373,72 @@ public class TrackChangeController : ControllerBase
         catch (Exception ex)
         {
             _logger.LogWarning(ex, "GetNowPlayingArtwork error for album {AlbumId}", track.AlbumId);
+            return NotFound();
+        }
+    }
+
+    /// <summary>
+    /// Public proxy endpoint that serves the artist image for the currently playing track.
+    /// No authentication required — works from external apps, PHP pages, Android apps, etc.
+    /// Uses Jellyfin's IImageProcessor for proper resizing based on maxWidth parameter.
+    /// 
+    /// The MusicArtist item holds the artist photo (Primary image) fetched from
+    /// online metadata providers or set manually by the user.
+    /// 
+    /// Response headers:
+    ///   Content-Type: image/jpeg (or image/png, image/webp based on output format)
+    ///   Cache-Control: public, max-age=300 (5-minute browser/proxy cache)
+    /// 
+    /// Returns 404 if no track is playing or the artist has no Primary image.
+    /// </summary>
+    [HttpGet("/RadioOnline/NowPlaying/ArtistArtwork")]
+    public async Task<ActionResult> GetNowPlayingArtistArtwork([FromQuery] int maxWidth = 720)
+    {
+        var track = _state.CurrentTrack;
+        if (track == null || track.ArtistId == Guid.Empty)
+        {
+            return NotFound();
+        }
+
+        try
+        {
+            var item = _libraryManager.GetItemById(track.ArtistId);
+            if (item == null)
+            {
+                return NotFound();
+            }
+
+            var imageInfo = item.GetImageInfo(ImageType.Primary, 0);
+            if (imageInfo == null || string.IsNullOrEmpty(imageInfo.Path) || !System.IO.File.Exists(imageInfo.Path))
+            {
+                return NotFound();
+            }
+
+            // Use Jellyfin's IImageProcessor for proper resizing
+            var options = new ImageProcessingOptions
+            {
+                Image = imageInfo,
+                Item = item,
+                MaxWidth = maxWidth > 0 ? maxWidth : null,
+                Quality = 90,
+                SupportedOutputFormats = _imageProcessor.GetSupportedImageOutputFormats(),
+            };
+
+            var (imagePath, contentType, _) = await _imageProcessor.ProcessImage(options).ConfigureAwait(false);
+
+            if (string.IsNullOrEmpty(imagePath) || !System.IO.File.Exists(imagePath))
+            {
+                return NotFound();
+            }
+
+            // Cache for 5 minutes — artist image only changes on track change
+            Response.Headers["Cache-Control"] = "public, max-age=300";
+
+            return PhysicalFile(imagePath, contentType ?? "image/jpeg");
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "GetNowPlayingArtistArtwork error for artist {ArtistId}", track.ArtistId);
             return NotFound();
         }
     }
