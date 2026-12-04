@@ -285,7 +285,32 @@
 
     <script type="text/javascript">
     (function(){
-        var PLUGIN_ID = 'a1b2c3d4-e5f6-7890-abcd-ef1234567890';
+        // Plugin ID is resolved dynamically from the plugin name, so this page
+        // keeps working even if the plugin GUID changes in the future.
+        // Fallback: the current static GUID (v0.0.0.54+).
+        var PLUGIN_ID_FALLBACK = 'd6a5ecc8-0481-4ca4-b03a-1fb8595ef8e6';
+        var PLUGIN_NAME = 'Radio Online';
+        var resolvedPluginId = null;
+
+        function resolvePluginId(){
+            if(resolvedPluginId) return Promise.resolve(resolvedPluginId);
+            return ApiClient.getPlugins().then(function(plugins){
+                var list = plugins || [];
+                for(var i=0;i<list.length;i++){
+                    var nm = list[i].Name || list[i].name || '';
+                    if(nm === PLUGIN_NAME){
+                        var pid = list[i].Id || list[i].id;
+                        if(pid){ resolvedPluginId = pid; return resolvedPluginId; }
+                    }
+                }
+                resolvedPluginId = PLUGIN_ID_FALLBACK;
+                return resolvedPluginId;
+            }).catch(function(e){
+                console.error('[RadioOnline] Could not list plugins, using fallback id', e);
+                resolvedPluginId = PLUGIN_ID_FALLBACK;
+                return resolvedPluginId;
+            });
+        }
         var cfg = {};
         var playlists = [];
         var configLoaded = false;
@@ -356,7 +381,9 @@
         // --- Config ---
         function loadConfig(){
             Dashboard.showLoadingMsg();
-            ApiClient.getPluginConfiguration(PLUGIN_ID).then(function(c){
+            resolvePluginId().then(function(pluginId){
+                return ApiClient.getPluginConfiguration(pluginId);
+            }).then(function(c){
                 cfg=c||{};
                 configLoaded=true;
                 fillForm();
@@ -397,7 +424,9 @@
         function saveConfig(){
             readForm();
             Dashboard.showLoadingMsg();
-            ApiClient.updatePluginConfiguration(PLUGIN_ID, cfg).then(function(r){
+            resolvePluginId().then(function(pluginId){
+                return ApiClient.updatePluginConfiguration(pluginId, cfg);
+            }).then(function(r){
                 Dashboard.hideLoadingMsg();
                 Dashboard.processPluginConfigurationUpdateResult(r);
                 playlistsLoaded=false;
@@ -412,7 +441,9 @@
         // --- Status ---
         function loadStatus(){
             Dashboard.showLoadingMsg();
-            ApiClient.getPluginConfiguration(PLUGIN_ID).then(function(c){
+            resolvePluginId().then(function(pluginId){
+                return ApiClient.getPluginConfiguration(pluginId);
+            }).then(function(c){
                 var st = c || {};
                 var isEnabled = st.IsEnabled || st.isEnabled || false;
                 var schedCount = (st.ScheduleEntries || st.scheduleEntries || []).length;
